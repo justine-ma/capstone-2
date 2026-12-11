@@ -1,0 +1,313 @@
+# Configuration for the credit-skew starter analysis.
+# Every path is relative to the repository root.
+
+sample:
+  start: "1990-01"
+  # Last complete calendar month across all required series.
+  # Set explicitly for reproducibility; "auto" uses the latest complete month
+  # found in the downloaded data. run_all.py stops with an error if an explicit
+  # end month is later than the data allow.
+  end: "2026-09"
+
+paths:
+  raw: data/raw
+  processed: data/processed
+  figures: reports/figures
+  tables: reports/tables
+  reports: reports
+
+sources:
+  fred_csv: "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
+  cboe_skew_csv: "https://cdn.cboe.com/api/global/us_indices/daily_prices/SKEW_History.csv"
+  yahoo_skew_fallback: "^SKEW"
+  yahoo_sp500: "^GSPC"
+  ebp_csv: "https://www.federalreserve.gov/econres/notes/feds-notes/ebp_csv.csv"
+
+# Optional GZ spread / excess bond premium (Gilchrist-Zakrajsek, Federal Reserve Board).
+ebp:
+  enabled: true
+
+# Main panel aggregation of daily series: "mean" (monthly average, matches BAA10YM)
+# or "eom" (last available daily value in the month).
+aggregation: mean
+
+newey_west:
+  # "auto" = floor(4 * (T/100)^(2/9)) with T = number of observations in each regression.
+  lags: auto
+
+# Credit measure and downside-risk measures used by every analysis module.
+# A new downside-risk series (e.g. OptionMetrics BKM skewness) only needs to be
+# added as a column in the monthly panel and listed here.
+credit_var: d_baa10y
+downside_risk_vars: [d_skew_std, d_m3_proxy]
+volatility_control: d_var30
+
+lead_lag:
+  p: [1, 3]
+
+var:
+  max_lags: 6
+
+episodes:
+  # The "peak-stress month" of each window is the month in which this variable
+  # reaches its maximum inside the window.
+  peak_variable: vix
+  # Level variables reported in the episode table.
+  variables: [baa10y, vix, skew_std, skew_index, m3_proxy]
+  # Months of context shown either side of each window in the episode figure.
+  plot_padding_months: 3
+  windows:
+    - {name: GFC, label: "GFC", start: "2008-09", end: "2009-03"}
+    - {name: downgrade_2011, label: "US downgrade / euro crisis", start: "2011-07", end: "2011-10"}
+    - {name: china_energy_2015, label: "China devaluation / energy credit", start: "2015-08", end: "2016-02"}
+    - {name: covid_2020, label: "COVID", start: "2020-02", end: "2020-04"}
+    - {name: rate_shock_2022, label: "Rate shock", start: "2022-01", end: "2022-10"}
+
+robustness:
+  run: true
+  subsamples:
+    - {name: "1990-2007", start: "1990-01", end: "2007-12"}
+    - {name: "2009-end", start: "2009-01", end: null}   # null = sample end
+  end_of_month: true
+  # Rerun Models A/B with d_gz_spread and d_ebp replacing d_baa10y (needs ebp.enabled).
+  ebp_credit_measures: true
+
+thresholds:
+  # Significance level used in the factual wording of results_summary.md.
+  significance: 0.05
+  # Months with fewer daily observations than this are listed in the data-quality table.
+  min_daily_obs_per_month: 15
+
+# ---------------------------------------------------------------------------
+# Weekly analysis (python scripts/run_weekly.py)
+#
+# This section, including the primary tests, was written before any weekly
+# result was computed. The choice of measures was informed by the monthly results.
+# ---------------------------------------------------------------------------
+weekly:
+  sources:
+    fred_baa10y_daily: BAA10Y      # daily Moody's Baa yield minus 10-year Treasury yield
+    cboe_vvix_csv: "https://cdn.cboe.com/api/global/us_indices/daily_prices/VVIX_History.csv"
+  # VVIX history before 2007 is sparse (3-16 daily values in several 2006 months) and has
+  # implausible prints (15.71 on 2006-03-15, 36.14 on 2006-11-13), so it starts here.
+  vvix_start: "2007-01-01"
+
+  # Weeks end on this weekday. Every variable is sampled on the last day of each week
+  # on which BAA10Y, VIX, SKEW and the S&P 500 are all observed.
+  week_ending: WED
+  sample:
+    start: "1990-01-03"            # the week ending Wednesday 1990-01-03
+    end: "2026-10-28"              # last complete week of the 2026-10-29 VIX/SKEW/S&P files; "auto" = latest
+  # Trailing window (trading days) of the realized variance in the variance risk premium.
+  rv_window_days: 21
+
+  credit_var: d_baa10y
+  volatility_control: d_var30
+  # Downside-risk measures, each with the sign of the credit coefficient predicted by
+  # "weaker credit goes with more priced downside risk".
+  downside_risk_vars:
+    d_skew_std: -1
+    d_m3_proxy: -1
+    d_vrp: 1
+    d_vvix: 1
+
+  # Primary tests: three families of four tests (one per measure), each Holm-corrected.
+  primary:
+    contemporaneous_model: B       # credit coefficient in Model B
+    lead_horizon_weeks: 4          # post-impact local-projection response at h = 4, both directions
+
+  local_projections:
+    max_horizon_weeks: 12
+    lags: 4
+
+  state_dependence:
+    # stress(t) = 1 if VIX in week t-1 is at or above this quantile of weekly VIX in the regression sample.
+    stress_quantile: 0.8
+
+  break_test:                      # the same split as the monthly subsamples; 2008 is in neither period
+    pre: {start: "1990-01-01", end: "2007-12-31"}
+    post: {start: "2009-01-01", end: null}     # null = sample end
+
+  rolling:
+    window_weeks: 260
+    step_weeks: 4
+
+  robustness:
+    alt_week_ending: FRI
+    common_sample: true            # every measure on the VVIX sample (from vvix_start)
+
+  forecasting:
+    lags: 5                        # features at lags 0..4
+    initial_train_weeks: 520
+    refit_every_weeks: 13
+    # scikit-learn HistGradientBoostingRegressor, fixed in advance and not tuned. (Changed from
+    # GradientBoostingRegressor with subsample 0.8 for run time, before any forecast was computed.)
+    gbm:
+      max_iter: 300
+      max_depth: 2
+      learning_rate: 0.03
+      min_samples_leaf: 20
+      early_stopping: false
+      random_state: 0
+
+# ---------------------------------------------------------------------------
+# Phase 1: does this pipeline find the equity-credit link where the literature finds it?
+# (scripts/run_phase1.py). Written on 2026-11-24, before any Phase 1 data were downloaded
+# or any Phase 1 result was computed.
+# ---------------------------------------------------------------------------
+phase1:
+  # A claim counts as "verified" for a credit measure when its coefficient has the sign the
+  # literature reports and its HAC p-value is below thresholds.significance. In a family with
+  # one test per downside measure (claim A2), the p-values are Holm-corrected within the family.
+  holm_within_family: true
+
+  # Strand A: high-yield vs investment-grade credit, weekly, on the sample days of the weekly panel.
+  high_yield:
+    # Yahoo Finance, dividend-adjusted closes. Credit loss = minus the log return of the corporate
+    # bond ETF in excess of a Treasury ETF of similar duration, in percent, so that a positive
+    # value means weaker credit, as a wider spread does.
+    etfs:
+      ig_loss: {bond: LQD, treasury: IEF}   # investment grade (LQD from 2002-07); 7-10y Treasuries
+      hy_loss: {bond: HYG, treasury: IEI}   # high yield (HYG from 2007-04); 3-7y Treasuries
+    # Optional Bloomberg exports, used when the files exist: daily index option-adjusted spread
+    # over Treasuries in basis points, one file per index with two columns (date, value).
+    bloomberg_files:
+      ig_oas: data/raw/manual/bloomberg_LUACTRUU_oas.csv   # Bloomberg US Corporate (investment grade)
+      hy_oas: data/raw/manual/bloomberg_LF98TRUU_oas.csv   # Bloomberg US Corporate High Yield
+    # Credit measures compared, ordered from investment grade to high yield. Each is run on its
+    # own sample (weekly sample, from its first week) and on the common sample of all of them.
+    credit_measures: [d_baa10y, d_ig_loss, d_hy_loss]
+    bloomberg_measures: [d_ig_oas, d_hy_oas]
+    common_sample_start: auto        # first week in which every credit measure is observed
+    # Claims tested for each credit measure:
+    #  A1  equity returns lead credit (Kwan 1996; Downing, Underwood & Xing 2009): the coefficient
+    #      on ret_sp(t) in credit(t+1) ~ ret_sp(t) + credit(t) is negative.
+    #  A2  weaker credit goes with more priced downside risk after controlling for the equity
+    #      return and implied variance: the credit coefficient in weekly Model B has the sign in
+    #      weekly.downside_risk_vars (Collin-Dufresne, Goldstein & Martin 2001; Wang, Zhou &
+    #      Zhou 2013). Holm across the four measures.
+    #  A3  A1 and A2 are larger for high yield than for investment grade: standardized
+    #      coefficients compared in the common sample (descriptive, no test).
+    lead_expected_sign: -1
+
+  # Strand B: credit spread levels and option-implied risk, monthly (the monthly panel, plus monthly
+  # means of daily VRP and VVIX). Written on 2026-11-24, before any Strand B result was computed.
+  levels:
+    credit_levels: [baa10y, gz_spread, ebp]   # pp; ebp = excess bond premium (Gilchrist-Zakrajsek)
+    bloomberg_levels: [ig_oas, hy_oas]        # monthly means of the daily exports, when present
+    # Primary: 12-month changes (business-cycle frequency; removes slow trends such as SKEW's).
+    # Robustness: levels. Both overlap or are persistent, hence the long fixed HAC window.
+    transforms: [d12, level]
+    hac_lags: 24
+    # Claims, credit level as the dependent variable, with the 12-month S&P 500 log return (sum of
+    # monthly ret_sp) as a control:
+    #  B1  spreads rise with option-implied variance (Collin-Dufresne, Goldstein & Martin 2001;
+    #      Campbell & Taksler 2003): credit ~ var30 + ret12, coefficient on var30 > 0.
+    #  B2  the weekly hypothesis at business-cycle frequency: credit ~ X + var30 + ret12 for X in
+    #      weekly.downside_risk_vars, signs as listed there, Holm across the four measures.
+    variance_expected_sign: 1
+
+  # S&P 500 put skew from end-of-day SPX option data (2014 onward), in place of the Cboe SKEW index
+  # in claims A2 and B2. Written on 2026-12-10, after checking the construction on the 2014 file
+  # (levels, and correlation with VIX and SKEW), before any regression with this measure.
+  put_skew:
+    option_dir: data/raw/manual/spx_options   # one CSV per year; standard monthly SPX options
+    cache: data/processed/spx_put_skew_daily.csv
+    # Per trading day and expiration at least min_days_to_expiry calendar days out: the fitted
+    # implied volatility of puts (srVol) interpolated linearly in delta at put_delta and atm_delta.
+    # Then the target_days value by linear interpolation in total variance (vol^2 x years to
+    # expiry) between the two nearest such expirations, extrapolated when both lie beyond it.
+    # Data quality (added after building the series, before any regression): rows with an error
+    # flag or srVol <= 0 are dropped (all rows on 30 days in 2019-01 to 2019-03, so those days have
+    # no value), and so is an expiration whose put wing is at or below its at-the-money volatility,
+    # a failed surface fit (one expiration-day: 2021-08-04).
+    min_days_to_expiry: 7
+    target_days: 30
+    put_delta: -0.25
+    atm_delta: -0.50
+    # put_skew = 100 x (IV at put_delta - IV at atm_delta), volatility points. Higher = steeper put
+    # skew = more priced downside risk. Claims, for every credit measure, on the weeks or months in
+    # which put_skew is observed:
+    #  P1  weekly: in Model B with d_put_skew as the dependent variable, the credit coefficient is
+    #      positive (A2 with put skew in place of SKEW). One measure, so no Holm correction.
+    #  P2  monthly: credit ~ put_skew + var30 + ret12, coefficient on put_skew positive (B2 with
+    #      put skew). 12-month changes primary, levels robustness.
+    # For comparison only (no verdict), comparison_measure is run on the same weeks and months.
+    expected_sign: 1
+    comparison_measure: d_skew_std
+    # Robustness added on 2026-12-10 AFTER seeing the P1/P2 results (not pre-specified): put skew in
+    # volatility points rises with the volatility level, so (i) rel_skew = put_skew / ATM volatility
+    # (scale-free shape) replaces put_skew; (ii) P2 adds implied volatility (sqrt of var30) as a
+    # control; (iii) the weekly credit -> measure projection is also run with VIX as the response.
+
+# ---------------------------------------------------------------------------
+# Firm level: firm bond spreads and firm equity risk (scripts/run_firm_level.py).
+# Written on 2026-12-11, before any firm-level data were downloaded or any firm-level result was
+# computed. Replaces the option-based firm strand: OptionMetrics is not available to the user. The
+# equity measures come from past stock returns, not option prices, so this tests whether firm credit
+# tracks firm equity risk, and whether the shape of the left tail matters beyond volatility (the
+# market-level finding was that the credit link runs through volatility, not tail shape).
+# ---------------------------------------------------------------------------
+firm_level:
+  # WRDS (licensed; git-ignored). The login is read from ~/.pgpass, never from this file.
+  raw_dir: data/raw/wrds
+  panel_cache: data/processed/firm_level_panel.parquet
+  sample: {start: "2002-07-31", end: "2025-12-31"}   # month ends; CRSP daily ends 2025-12
+
+  bonds:
+    # WRDS Bond Returns (wrdsapps_bondret.bondret), one row per bond and month end, from TRACE.
+    # Kept: t_spread (yield spread over the matched Treasury) observed; not convertible (conv = 1
+    # dropped); years to maturity (tmt) within maturity_years; month end before default_date.
+    # CORRECTION (2026-12-11, after the first download, before any regression): t_spread is the
+    # average bid-ask spread (WRDS label "Avg Bid/Ask Spread"; median 0.27% of price, falling from
+    # 0.74% in 2002 to 0.13% in 2025, 7% of rows exactly zero), not a yield spread. The spread is
+    # instead the bond's yield to maturity (column `yield`) minus the Treasury yield at the bond's
+    # remaining maturity, in basis points: FRED constant-maturity yields (treasury_series), last
+    # value of the month, linear interpolation in maturity, flat beyond the longest maturity
+    # observed that month (the 30-year yield is missing from 2002-02 to 2006-02). Kept: `yield`
+    # observed, in place of t_spread observed. Everything else in this section is unchanged.
+    treasury_series: {1: DGS1, 2: DGS2, 3: DGS3, 5: DGS5, 7: DGS7, 10: DGS10, 20: DGS20, 30: DGS30}
+    maturity_years: [1, 30]
+    # Firm = CRSP permno, matched with wrdsapps_link_crsp_bond.bondcrsp_link; a bond-month is kept
+    # when its month end lies within [link_startdt, link_enddt].
+    # Firm-month values are averages over the firm's bonds weighted by amount_outstanding
+    # (offering_amt when amount_outstanding is missing): spread (basis points), years to maturity,
+    # and rating_num (WRDS numeric rating, 1 = AAA), rounded to the nearest notch. Bonds without a
+    # rating are left out of the rating average; a firm-month with no rated bond gets rating "NR".
+
+  equity:
+    # CRSP daily stock file (crsp.dsf_v2), US common stocks: sharetype NS, securitytype EQTY,
+    # securitysubtype COM, usincflg Y. Measured on each firm's last trading day of the month from
+    # daily total returns (dlyret) over the trailing window of trading days:
+    #   vol   = standard deviation x sqrt(252), in percent
+    #   skew  = sample skewness (adjusted Fisher-Pearson, as in pandas)
+    #   ret12 = compounded return over the trailing 252 trading days, in percent
+    window_days: 126        # about 6 months (Campbell & Taksler 2003 use 180 calendar days)
+    min_obs: 100
+    ret12_days: 252
+    ret12_min_obs: 200
+
+  # Financials (SIC 6000-6999) and utilities (4900-4999) are dropped, the usual practice in this
+  # literature (e.g. Collin-Dufresne, Goldstein & Martin 2001 use industrial bonds). SIC = CRSP siccd
+  # on the firm's last trading day of the month.
+  exclude_sic: [[6000, 6999], [4900, 4999]]
+  # spread, vol, skew and ret12 are winsorized at these quantiles of the pooled regression sample.
+  winsorize: [0.01, 0.99]
+
+  # Model, firm-month panel:
+  #   spread(i,t) = month FE + b_vol vol(i,t) + b_skew skew(i,t) + c1 ret12(i,t)
+  #                 + c2 maturity(i,t) + rating FE + e(i,t)
+  # Standard errors clustered by firm and by month (two-way; Cameron, Gelbach & Miller 2011),
+  # p-values from a t distribution with (smaller number of clusters - 1) degrees of freedom.
+  # Claims ("verified" = expected sign and Holm-corrected p < thresholds.significance, Holm across
+  # F1 and F2):
+  #  F1  firms with more volatile stocks have wider spreads (Campbell & Taksler 2003): b_vol > 0.
+  #  F2  beyond volatility, a fatter left tail (more negative skewness) goes with a wider spread:
+  #      b_skew < 0.
+  # Secondary, reported without verdicts: (i) the same model with firm fixed effects added (only
+  # changes within a firm over time); (ii) the model separately for investment-grade firms (rating
+  # BBB- or better, rating_num <= 10) and high-yield firms (rating_num >= 11; "NR" in neither);
+  # (iii) standardized coefficients (per standard deviation of the regressor, in standard
+  # deviations of the spread) to compare the size of b_vol and b_skew.
+  expected_signs: {vol: 1, skew: -1}
+  investment_grade_max_rating: 10

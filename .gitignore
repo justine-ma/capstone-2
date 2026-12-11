@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+.DS_Store
+.ipynb_checkpoints/
+
+# Licensed exports (Bloomberg, WRDS, SPX options); not for redistribution
+data/raw/manual/
+data/raw/wrds/
+# Built from licensed data
+data/processed/phase1_weekly_panel.csv
+data/processed/spx_put_skew_daily.csv
+data/processed/firm_level_panel.parquet

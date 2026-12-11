@@ -1,0 +1,16 @@
+pair,claim,measure,std_coef_ig,std_coef_hy,hy_larger_in_expected_direction
+d_ig_loss vs d_hy_loss,A1,ret_sp(t) -> credit(t+1),-0.18377582368887355,-0.15015423658801377,False
+d_ig_loss vs d_hy_loss,A2,d_skew_std,0.006478473378364742,-0.05477383229789231,True
+d_ig_loss vs d_hy_loss,A2,d_m3_proxy,0.1262264912043562,0.10732063402973573,True
+d_ig_loss vs d_hy_loss,A2,d_vrp,-0.24859343950973076,-0.21955564311622017,True
+d_ig_loss vs d_hy_loss,A2,d_vvix,-0.06469607011675504,-0.11549284831500356,False
+d_ig_oas vs d_hy_oas,A1,ret_sp(t) -> credit(t+1),-0.1738180238103363,-0.10656923484351269,False
+d_ig_oas vs d_hy_oas,A2,d_skew_std,-0.019171357683103022,0.016483607205653096,False
+d_ig_oas vs d_hy_oas,A2,d_m3_proxy,0.05509961427637584,0.0707652750828788,False
+d_ig_oas vs d_hy_oas,A2,d_vrp,-0.5170840764009099,-0.4739757270641553,True
+d_ig_oas vs d_hy_oas,A2,d_vvix,-0.08793746462301619,-0.10941202215369622,False
+d_baa10y vs d_hy_loss,A1,ret_sp(t) -> credit(t+1),-0.2685974650506835,-0.15015423658801377,False
+d_baa10y vs d_hy_loss,A2,d_skew_std,0.012291414860507664,-0.05477383229789231,True
+d_baa10y vs d_hy_loss,A2,d_m3_proxy,0.023143850273403023,0.10732063402973573,False
+d_baa10y vs d_hy_loss,A2,d_vrp,-0.40500417662036736,-0.21955564311622017,True
+d_baa10y vs d_hy_loss,A2,d_vvix,-0.03191743128668816,-0.11549284831500356,False
